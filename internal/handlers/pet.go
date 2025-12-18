@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"pet-adoption-api/internal/cache"
 	"strconv"
 	"time"
 
@@ -11,9 +12,16 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+var PetsCache = cache.New()
+
 // GET /pets
 func GetPets(c *gin.Context) {
 	var pets []models.Pet
+	if v, ok := PetsCache.Get("all"); ok {
+		c.JSON(http.StatusOK, gin.H{"pets": v})
+		return
+	}
+	PetsCache.Set("all", pets, 30*time.Second)
 
 	// Optional filters: ?status=available&species=dog
 	status := c.Query("status")
@@ -95,6 +103,7 @@ func CreatePet(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, gin.H{"pet": pet})
+	PetsCache.Set("all", nil, 0)
 }
 
 type updatePetRequest struct {
@@ -142,8 +151,8 @@ func UpdatePet(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"pet": pet})
+	PetsCache.Set("all", nil, 0)
 }
-
 
 // DELETE /pets/:id
 func DeletePet(c *gin.Context) {
@@ -160,4 +169,5 @@ func DeletePet(c *gin.Context) {
 	}
 
 	c.Status(http.StatusNoContent)
+	PetsCache.Set("all", nil, 0)
 }

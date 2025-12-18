@@ -7,6 +7,7 @@ import (
 
 	"pet-adoption-api/internal/database"
 	"pet-adoption-api/internal/models"
+	"pet-adoption-api/internal/retry"
 	"pet-adoption-api/internal/worker"
 
 	"github.com/gin-gonic/gin"
@@ -66,7 +67,10 @@ func ApplyForAdoption(c *gin.Context) {
 		UpdatedAt: time.Now(),
 	}
 
-	if err := database.DB.Create(&ar).Error; err != nil {
+	// Retry DB create with exponential backoff (transient DB failures)
+	if err := retry.Do(3, 100*time.Millisecond, func() error {
+		return database.DB.Create(&ar).Error
+	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create adoption request"})
 		return
 	}
@@ -203,13 +207,18 @@ func updateAdoptionStatus(c *gin.Context, newStatus models.AdoptionStatus) {
 	// if approved, set pet to adopted
 	if newStatus == models.AdoptionStatusApproved {
 		ar.Pet.Status = models.PetStatusAdopted
-		if err := database.DB.Save(&ar.Pet).Error; err != nil {
+
+		if err := retry.Do(3, 100*time.Millisecond, func() error {
+			return database.DB.Save(&ar.Pet).Error
+		}); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update pet status"})
 			return
 		}
 	}
 
-	if err := database.DB.Save(&ar).Error; err != nil {
+	if err := retry.Do(3, 100*time.Millisecond, func() error {
+		return database.DB.Save(&ar).Error
+	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update adoption request"})
 		return
 	}

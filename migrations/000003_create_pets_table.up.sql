@@ -1,3 +1,4 @@
+-- +goose Up
 CREATE TABLE IF NOT EXISTS pets (
                                     id SERIAL PRIMARY KEY,
                                     shelter_id INT NOT NULL,

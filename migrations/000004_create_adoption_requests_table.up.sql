@@ -1,3 +1,4 @@
+-- +goose Up
 CREATE TABLE IF NOT EXISTS adoption_requests (
                                                  id SERIAL PRIMARY KEY,
                                                  user_id INT NOT NULL,

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"pet-adoption-api/internal/cache"
 	"strconv"
 	"time"
 
@@ -11,9 +12,16 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+var SheltersCache = cache.New()
+
 // GET /shelters
 func GetShelters(c *gin.Context) {
 	var shelters []models.Shelter
+	if v, ok := SheltersCache.Get("all"); ok {
+		c.JSON(http.StatusOK, gin.H{"shelters": v})
+		return
+	}
+	PetsCache.Set("all", shelters, 30*time.Second)
 
 	if err := database.DB.Find(&shelters).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch shelters"})
@@ -21,6 +29,7 @@ func GetShelters(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"shelters": shelters})
+	SheltersCache.Set("all", nil, 0)
 }
 
 // GET /shelters/:id
@@ -39,6 +48,7 @@ func GetShelterByID(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"shelter": shelter})
+	SheltersCache.Set("all", nil, 0)
 }
 
 type createShelterRequest struct {
@@ -72,6 +82,7 @@ func CreateShelter(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, gin.H{"shelter": shelter})
+	SheltersCache.Set("all", nil, 0)
 }
 
 type updateShelterRequest struct {
@@ -113,6 +124,7 @@ func UpdateShelter(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"shelter": shelter})
+	SheltersCache.Set("all", nil, 0)
 }
 
 // DELETE /shelters/:id
@@ -130,4 +142,5 @@ func DeleteShelter(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "shelter deleted successfully"})
+	SheltersCache.Set("all", nil, 0)
 }

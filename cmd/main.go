@@ -10,15 +10,25 @@ import (
 	"pet-adoption-api/internal/config"
 	"pet-adoption-api/internal/database"
 	"pet-adoption-api/internal/handlers"
+	"pet-adoption-api/internal/logger"
+	"pet-adoption-api/internal/metrics"
 	"pet-adoption-api/internal/middleware"
 	"pet-adoption-api/internal/worker"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 func main() {
 	// Load env vars (.env or system)
 	config.LoadEnv()
+
+	// Init structured logger (zap)
+	logger.Init()
+	defer logger.Sync()
+
+	// Init metrics registry
+	metrics.Init()
 
 	// Connect DB
 	database.Connect()
@@ -37,8 +47,18 @@ func main() {
 	// Start worker in background
 	go aw.Start(ctx)
 
-	// Gin router
-	r := gin.Default()
+	// Gin router (custom middlewares)
+	r := gin.New()
+	r.Use(gin.Recovery())
+
+	// Global middleware order: logging -> CORS -> rate limit -> metrics
+	r.Use(middleware.RequestLogger())
+	r.Use(middleware.CORS())
+	r.Use(middleware.RateLimit())
+	r.Use(middleware.Metrics())
+
+	// Prometheus metrics endpoint
+	r.GET("/metrics", gin.WrapH(promhttp.Handler()))
 
 	// Give worker channel to handlers (for pushing events)
 	handlers.AdoptionEvents = aw.Events
@@ -67,27 +87,20 @@ func main() {
 		shelterRoutes.GET("/:id", handlers.GetShelterByID)
 		shelterRoutes.POST("/", middleware.AuthMiddleware(), middleware.AdminOnly(), handlers.CreateShelter)
 		shelterRoutes.PUT("/:id", middleware.AuthMiddleware(), middleware.AdminOnly(), handlers.UpdateShelter)
-		shelterRoutes.DELETE("/:id", middleware.AuthMiddleware(), middleware.AdminOnly(), handlers.DeleteShelter) // I've added this line
+		shelterRoutes.DELETE("/:id", middleware.AuthMiddleware(), middleware.AdminOnly(), handlers.DeleteShelter)
 	}
 
 	// Adoption routes (protected)
 	adoptionRoutes := r.Group("/adoptions", middleware.AuthMiddleware())
 	{
-		// user creates a request
 		adoptionRoutes.POST("/:petID/apply", handlers.ApplyForAdoption)
-
-		// user sees only their own requests
 		adoptionRoutes.GET("/my", handlers.GetMyAdoptions)
-
-		// shelter owner/admin sees requests for their pets
 		adoptionRoutes.GET("/shelter", middleware.ShelterOnly(), handlers.GetShelterAdoptions)
-
-		// shelter owner/admin approve or reject
 		adoptionRoutes.PATCH("/:id/approve", middleware.ShelterOnly(), handlers.ApproveAdoption)
 		adoptionRoutes.PATCH("/:id/reject", middleware.ShelterOnly(), handlers.RejectAdoption)
 	}
 
-	// Read port from env, default 8080
+	// Read port from env, default 8081
 	port := os.Getenv("SERVER_PORT")
 	if port == "" {
 		port = "8081"
@@ -97,6 +110,4 @@ func main() {
 	if err := r.Run(":" + port); err != nil {
 		log.Fatalf("failed to start server: %v", err)
 	}
-
-	// When r.Run exits, context will be cancelled by signal, worker stops via ctx
 }
